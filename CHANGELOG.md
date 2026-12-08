@@ -21,8 +21,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     `TLS_RSA_WITH_AES_{128,256}_GCM_SHA{256,384}` on top of Go's defaults. 3DES
     and RC4 stay disabled.
   - A warning is logged when a connector is created with either switch on.
-  - Older binaries silently ignore these fields, so the connection keeps
-    failing (fail-closed).
+  - Older binaries silently ignore these fields and do not enforce the
+    certificate pin, so upgrade before relying on it. The connection only
+    keeps failing (fail-closed) when the server would otherwise be rejected,
+    such as a legacy server with an untrusted certificate.
 
 ## [0.4.0] - 2026-07-24
 

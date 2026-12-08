@@ -116,8 +116,12 @@ the connection they are set on. Risks:
 - TLS 1.0/1.1 and RSA key exchange have known weaknesses (no forward secrecy,
   BEAST/POODLE-class CBC issues).
 - Both are still far safer than `encrypt=disable`.
-- Older `conduit-tunnel` binaries silently ignore these fields, so the
-  connection keeps failing (fail-closed) — safe, but upgrade first.
+- Older `conduit-tunnel` binaries silently ignore these fields and do not
+  enforce the certificate pin. Upgrade the tunnel before relying on either
+  switch. The connection only keeps failing (fail-closed) when the server
+  would otherwise be rejected, such as a legacy server with an untrusted
+  certificate. A server with a normally trusted certificate still connects
+  on an older binary, whatever pin is set.
 
 ### Named instances (multiple connectors of one type)
 
