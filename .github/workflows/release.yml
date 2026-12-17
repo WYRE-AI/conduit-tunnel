@@ -28,6 +28,13 @@ name: Release
 # OIDC, delete repo secret AZURE_CLIENT_SECRET (and revoke the Entra client
 # secret on the app registration).
 #
+# REQUIRED — GitHub Environment `artifact-signing` deployment restriction:
+# The Entra FIC authorizes on the environment name alone. Create the
+# environment and set Deployment branches and tags → Selected branches and
+# tags → ONLY tag pattern `v*` (no branches). Recommend a repo ruleset that
+# restricts `v*` tag create/update to admins or a release role. See
+# docs/signing-oidc.md.
+#
 # ── Turning signing on (one-time, after identity validation completes) ───────
 # 1. Create a Public Trust certificate profile on the `wyre-signing` account:
 #      az artifact-signing certificate-profile create \
@@ -39,7 +46,8 @@ name: Release
 #    account (az role assignment create --assignee <app> --role
 #    "Artifact Signing Certificate Profile Signer" --scope <account-id>).
 # 3. Add the Entra federated credential above; create the GitHub Environment
-#    `artifact-signing` on this repo (no required reviewers needed).
+#    `artifact-signing` with Deployment branches and tags restricted to tag
+#    pattern `v*` only (see REQUIRED block above).
 # 4. Set repo SECRETS: AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_SUBSCRIPTION_ID.
 #    Do NOT set AZURE_CLIENT_SECRET (OIDC only).
 # 5. Set repo VARIABLE SIGNING_CERT_PROFILE to the profile name from step 1
@@ -158,7 +166,7 @@ jobs:
     # Publish the release with whatever bytes exist after the (optional) sign
     # step — signed .exe when sign-windows ran, unsigned when it was skipped.
     needs: [build, sign-windows]
-    if: always() && needs.build.result == 'success' && needs.sign-windows.result != 'failure'
+    if: always() && needs.build.result == 'success' && (needs.sign-windows.result == 'success' || needs.sign-windows.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write  # create the release + upload assets

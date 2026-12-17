@@ -32,8 +32,23 @@ Bots have no MCPP Entra access — Aaron adds this on the
 `sign-windows` job sets `environment: artifact-signing`, which keeps the
 subject stable across `v*` tag pushes (a tag-ref subject would be per-tag).
 
-Also create the GitHub Environment `artifact-signing` on this repo
-(Settings → Environments). No required reviewers are needed for signing.
+## GitHub Environment `artifact-signing` (required)
+
+The Entra FIC authorizes **solely on the environment name**. Without a
+deployment restriction, any write-access user or bot that runs a workflow with
+`environment: artifact-signing` and `id-token: write` can mint an Azure OIDC
+token and Authenticode-sign arbitrary binaries with WYRE's Public Trust cert.
+
+Create the environment (Settings → Environments → New environment →
+`artifact-signing`), then **required**:
+
+1. Under **Deployment branches and tags**, choose **Selected branches and tags**.
+2. Add **only** a tag rule with pattern `v*` (do **not** allow any branches).
+3. No required reviewers are needed for signing itself.
+
+**Recommended:** add a repository ruleset that restricts `v*` tag
+create/update to admins or a dedicated release role, so only intended release
+tags can enter the environment.
 
 ## GitHub secrets
 
@@ -47,20 +62,23 @@ Also create the GitHub Environment `artifact-signing` on this repo
 ## Cutover
 
 1. Add the Entra federated credential (table above).
-2. Ensure `AZURE_SUBSCRIPTION_ID` is set; keep client/tenant IDs.
-3. Merge the OIDC workflow PR.
-4. **Verify with a new `v*` tag whose commit includes this OIDC workflow**
+2. Create the `artifact-signing` GitHub Environment with **Deployment branches
+   and tags → Selected → tag pattern `v*` only** (see above). Prefer a `v*`
+   tag ruleset for create/update.
+3. Ensure `AZURE_SUBSCRIPTION_ID` is set; keep client/tenant IDs.
+4. Merge the OIDC workflow PR.
+5. **Verify with a new `v*` tag whose commit includes this OIDC workflow**
    (do not re-run a pre-cutover release — GitHub keeps the original workflow
    SHA, which still expects `AZURE_CLIENT_SECRET`). A rerun is only valid when
    the original run already used `azure/login` + OIDC.
-5. Confirm both `sign-windows` **and** `publish` succeed, and the GitHub
+6. Confirm both `sign-windows` **and** `publish` succeed, and the GitHub
    Release for that tag has a downloadable signed `.exe`.
-6. Only then delete repo secret `AZURE_CLIENT_SECRET` and revoke the matching
+7. Only then delete repo secret `AZURE_CLIENT_SECRET` and revoke the matching
    client secret on the Entra app registration (expires 2028-07-04 if left).
 
-**Do not merge the OIDC workflow before step 1** if `SIGNING_CERT_PROFILE` is
-already set: the next tagged release would fail `azure/login` and block
-publish.
+**Do not merge the OIDC workflow before steps 1–3** if `SIGNING_CERT_PROFILE`
+is already set: the next tagged release would fail `azure/login` (or would
+sign from an unrestricted environment) and block a safe publish.
 
 **Do not use a throwaway test tag that you intend to leave as `latest`.**
 Any successful `v*` tag publishes a normal (non-draft) release that installers
