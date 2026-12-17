@@ -3,6 +3,23 @@
 All notable changes to this project will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- **Windows Artifact Signing auth: static client secret → GitHub Actions OIDC.**
+  The `sign-windows` job now uses `azure/login` with federated credentials
+  (`permissions: id-token: write`, GitHub Environment `artifact-signing`) and
+  `azure/artifact-signing-action` via `AzureCliCredential` — no
+  `AZURE_CLIENT_SECRET`. Entra federated credential on
+  `conduit-connector-signing` (MCPP): Issuer
+  `https://token.actions.githubusercontent.com`, Subject
+  `repo:WYRE-AI/conduit-tunnel:environment:artifact-signing`, Audience
+  `api://AzureADTokenExchange`. After a successful signed release under OIDC,
+  remove repo secret `AZURE_CLIENT_SECRET` and revoke the Entra client secret.
+  All Actions in `release.yml` / `ci.yml` are SHA-pinned. Cutover steps:
+  `docs/signing-oidc.md`.
+
 ## [0.4.0] - 2026-07-24
 
 ### Changed
