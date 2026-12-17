@@ -14,9 +14,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `AZURE_CLIENT_SECRET`. Entra federated credential on
   `conduit-connector-signing` (MCPP): Issuer
   `https://token.actions.githubusercontent.com`, Subject
-  `repo:WYRE-AI/conduit-tunnel:environment:artifact-signing`, Audience
-  `api://AzureADTokenExchange`. After a successful signed release under OIDC,
-  remove repo secret `AZURE_CLIENT_SECRET` and revoke the Entra client secret.
+  `repo:WYRE-AI@288510302/conduit-tunnel@1287831933:environment:artifact-signing`
+  (immutable OIDC `sub`), Audience `api://AzureADTokenExchange`. After a
+  successful signed **published** release under OIDC, remove repo secret
+  `AZURE_CLIENT_SECRET` and revoke the Entra client secret.
   All Actions in `release.yml` / `ci.yml` are SHA-pinned. Cutover steps:
   `docs/signing-oidc.md`.
 

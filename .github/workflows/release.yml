@@ -16,9 +16,10 @@ name: Release
 # MCPP BEFORE merging this workflow (and before removing AZURE_CLIENT_SECRET):
 #
 #   Issuer:   https://token.actions.githubusercontent.com
-#   Subject:  repo:WYRE-AI/conduit-tunnel:environment:artifact-signing
-#             (matches the sign-windows job's `environment: artifact-signing`;
-#             tag pushes get a stable subject instead of per-tag refs)
+#   Subject:  repo:WYRE-AI@288510302/conduit-tunnel@1287831933:environment:artifact-signing
+#             (immutable OIDC sub — this repo has use_immutable_subject=true;
+#             matches sign-windows `environment: artifact-signing` so tag
+#             pushes keep a stable subject instead of per-tag refs)
 #   Audience: api://AzureADTokenExchange
 #
 # Also ensure repo secret AZURE_SUBSCRIPTION_ID is set to the MCPP subscription
