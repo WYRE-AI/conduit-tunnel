@@ -7,20 +7,52 @@ name: Release
 # signing is configured (see the `sign-windows` job). Until then it ships
 # UNSIGNED — the sign job is skipped and the release publishes the raw .exe.
 #
+# ── Auth: GitHub Actions OIDC → Entra federated credential (no client secret) ─
+# App registration: conduit-connector-signing (MCPP tenant)
+# Signing account:  wyre-signing in rg-wyre-signing (MCPP subscription)
+# Cert profile:     conduit-connector (repo VARIABLE SIGNING_CERT_PROFILE)
+#
+# Aaron must add this federated credential on conduit-connector-signing in
+# MCPP BEFORE merging this workflow (and before removing AZURE_CLIENT_SECRET):
+#
+#   Issuer:   https://token.actions.githubusercontent.com
+#   Subject:  repo:WYRE-AI@288510302/conduit-tunnel@1287831933:environment:artifact-signing
+#             (immutable OIDC sub — this repo has use_immutable_subject=true;
+#             matches sign-windows `environment: artifact-signing` so tag
+#             pushes keep a stable subject instead of per-tag refs)
+#   Audience: api://AzureADTokenExchange
+#
+# Also ensure repo secret AZURE_SUBSCRIPTION_ID is set to the MCPP subscription
+# that owns rg-wyre-signing (d1fd92e8-6084-4dae-83dd-6a9a705f4a1d). Keep
+# AZURE_CLIENT_ID + AZURE_TENANT_ID. After a successful signed release under
+# OIDC, delete repo secret AZURE_CLIENT_SECRET (and revoke the Entra client
+# secret on the app registration).
+#
+# REQUIRED — GitHub Environment `artifact-signing` deployment restriction:
+# The Entra FIC authorizes on the environment name alone. Create the
+# environment and set Deployment branches and tags → Selected branches and
+# tags → ONLY tag pattern `v*` (no branches). Recommend a repo ruleset that
+# restricts `v*` tag create/update to admins or a release role. See
+# docs/signing-oidc.md.
+#
 # ── Turning signing on (one-time, after identity validation completes) ───────
 # 1. Create a Public Trust certificate profile on the `wyre-signing` account:
 #      az artifact-signing certificate-profile create \
 #        -g rg-wyre-signing --account-name wyre-signing \
-#        -n <profile-name> --profile-type PublicTrust \
+#        -n conduit-connector --profile-type PublicTrust \
 #        --identity-validation-id <id-from-portal-Identity-validations-blade>
-# 2. Create an Entra app registration with a client secret and grant it the
+# 2. Grant the conduit-connector-signing app the
 #    "Artifact Signing Certificate Profile Signer" role on the wyre-signing
 #    account (az role assignment create --assignee <app> --role
 #    "Artifact Signing Certificate Profile Signer" --scope <account-id>).
-# 3. Set these repo SECRETS: AZURE_TENANT_ID, AZURE_CLIENT_ID,
-#    AZURE_CLIENT_SECRET.
-# 4. Set repo VARIABLE SIGNING_CERT_PROFILE to the profile name from step 1.
-#    Setting it is the switch: the sign-windows job runs only when it is set.
+# 3. Add the Entra federated credential above; create the GitHub Environment
+#    `artifact-signing` with Deployment branches and tags restricted to tag
+#    pattern `v*` only (see REQUIRED block above).
+# 4. Set repo SECRETS: AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_SUBSCRIPTION_ID.
+#    Do NOT set AZURE_CLIENT_SECRET (OIDC only).
+# 5. Set repo VARIABLE SIGNING_CERT_PROFILE to the profile name from step 1
+#    (conduit-connector). Setting it is the switch: the sign-windows job runs
+#    only when it is set.
 # The endpoint (eastus) and account name are fixed below; change them only if
 # the signing account moves regions/names.
 
@@ -29,15 +61,17 @@ on:
     tags:
       - 'v*'
 
-permissions:
-  contents: write # create the release + upload assets
+# Least privilege: no top-level write. Each job declares what it needs.
+permissions: {}
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5.6.0
         with:
           go-version-file: go.mod
 
@@ -58,7 +92,7 @@ jobs:
 
       # Checksums are generated in the publish job (after any signing), so the
       # SHA256SUMS match the final bytes of the signed .exe.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: release-dist
           path: dist/
@@ -69,21 +103,34 @@ jobs:
     # once the SIGNING_CERT_PROFILE repo variable is set (post identity
     # validation + cert-profile creation); otherwise skipped and the release
     # ships the unsigned .exe. Requires a Windows runner (signtool).
+    #
+    # Auth is GitHub OIDC → azure/login → AzureCliCredential inside
+    # azure/artifact-signing-action (no AZURE_CLIENT_SECRET). The job uses
+    # GitHub Environment `artifact-signing` so the Entra federated credential
+    # subject stays stable across v* tags.
     needs: build
     if: vars.SIGNING_CERT_PROFILE != ''
     runs-on: windows-latest
+    environment: artifact-signing
+    permissions:
+      contents: read
+      id-token: write  # OIDC token for azure/login federated credential
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           name: release-dist
           path: dist
 
-      - name: Sign the Windows binary
-        uses: Azure/trusted-signing-action@v2.0.0
+      - name: Azure login (OIDC)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906  # v3.1.0
         with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign the Windows binary
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82  # v2.0.0
+        with:
           endpoint: https://eus.codesigning.azure.net/
           signing-account-name: wyre-signing
           certificate-profile-name: ${{ vars.SIGNING_CERT_PROFILE }}
@@ -92,10 +139,23 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
+          # Prefer the Azure CLI session from azure/login (OIDC). Disable every
+          # other DefaultAzureCredential source so a missing/stale client secret
+          # cannot shadow the federated path.
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
 
       # Overwrite the shared artifact with the now-signed .exe so the publish
       # job picks it up. Immutable-by-default in v4, hence overwrite: true.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: release-dist
           path: dist/
@@ -106,10 +166,12 @@ jobs:
     # Publish the release with whatever bytes exist after the (optional) sign
     # step — signed .exe when sign-windows ran, unsigned when it was skipped.
     needs: [build, sign-windows]
-    if: always() && needs.build.result == 'success' && needs.sign-windows.result != 'failure'
+    if: always() && needs.build.result == 'success' && (needs.sign-windows.result == 'success' || needs.sign-windows.result == 'skipped')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # create the release + upload assets
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           name: release-dist
           path: dist
